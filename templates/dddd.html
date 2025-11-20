@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Optimized Gaze Direction Detector</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    
+    .container {
+      position: relative;
+      border-radius: 15px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+      overflow: hidden;
+      background: white;
+    }
+    
+    #video { display: none; }
+    #canvas { 
+      max-width: 100%;
+      height: auto;
+      display: block;
+    }
+    
+    .status-panel {
+      position: absolute;
+      top: 15px;
+      left: 15px;
+      background: rgba(0, 0, 0, 0.8);
+      color: white;
+      padding: 15px 20px;
+      border-radius: 10px;
+      font-size: 18px;
+      font-weight: 600;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      transition: all 0.3s ease;
+    }
+    
+    .gaze-direction {
+      font-size: 24px;
+      margin-top: 5px;
+    }
+    
+    .confidence-bar {
+      width: 100px;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.3);
+      border-radius: 2px;
+      margin-top: 8px;
+      overflow: hidden;
+    }
+    
+    .confidence-fill {
+      height: 100%;
+      background: #4CAF50;
+      border-radius: 2px;
+      transition: width 0.3s ease;
+      width: 0%;
+    }
+    
+    .error-message {
+      background: #ff4444;
+      color: white;
+      padding: 15px;
+      border-radius: 10px;
+      margin: 20px;
+      display: none;
+    }
+    
+    .instruction-panel {
+      position: absolute;
+      top: 70px;
+      left: 15px;
+      background: rgba(255, 87, 34, 0.9);
+      color: white;
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: 600;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    
+    .arrow {
+      position: absolute;
+      top: 110px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 48px;
+      color: #FF5722;
+      text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+      animation: pulse 1.5s infinite;
+    }
+    
+    .arrow.center { color: #4CAF50; }
+    .arrow.left { color: #2196F3; }
+    .arrow.right { color: #9C27B0; }
+    .arrow.up { color: #FF9800; }
+    .arrow.down { color: #F44336; }
+    
+    @keyframes pulse {
+      0%, 100% { transform: translateX(-50%) scale(1); }
+      50% { transform: translateX(-50%) scale(1.2); }
+    }
+    
+    .completed-directions {
+      position: absolute;
+      bottom: 50px;
+      left: 15px;
+      background: rgba(33, 150, 243, 0.9);
+      color: white;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      max-width: 200px;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    
+    .capture-instruction {
+      position: absolute;
+      bottom: 15px;
+      left: 15px;
+      background: rgba(76, 175, 80, 0.9);
+      color: white;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 11px;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    
+    @media (max-width: 768px) {
+      body { padding: 10px; }
+      .status-panel { 
+        font-size: 16px;
+        padding: 10px 15px;
+      }
+    }
+  </style>
+
+  <!-- Face-api.js - lightweight face detection -->
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.min.js"></script>
+</head>
+<body>
+<div class="error-message" id="errorMessage">
+  Kameraga ruxsat berilmagan yoki mavjud emas. Brauzer sozlamalarini tekshiring.
+</div>
+
+<div class="container">
+  <div class="status-panel" id="statusPanel">
+    <div id="status">Initializing...</div>
+    <div class="gaze-direction" id="gazeDirection"></div>
+    <div class="confidence-bar">
+      <div class="confidence-fill" id="confidenceFill"></div>
+    </div>
+  </div>
+  <div class="instruction-panel" id="instruction">
+    Markazga qarang
+  </div>
+  <div class="arrow" id="arrow">
+    ●
+  </div>
+  <div class="completed-directions" id="completedDirections">
+    Tugallandi: <span id="completedList">Hech biri</span>
+  </div>
+  <div class="capture-instruction">
+    SPACE tugmasini bosing - rasm olish uchun
+  </div>
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="canvas" width="640" height="480"></canvas>
+</div>
+
+<script>
+// Simple Gaze Detection using Face-API.js
+class SimpleGazeDetector {
+  constructor() {
+    this.video = document.getElementById("video");
+    this.canvas = document.getElementById("canvas");
+    this.ctx = this.canvas.getContext("2d");
+    this.isModelLoaded = false;
+    this.isProcessing = false;
+    
+    // Performance settings
+    this.targetFPS = 20;
+    this.frameInterval = 1000 / this.targetFPS;
+    this.lastFrameTime = 0;
+    
+    // Smoothing
+    this.gazeHistory = [];
+    this.historySize = 5;
+    
+    // Manual capture settings
+    this.capturedDirections = new Set();
+    this.requiredDirections = ['LEFT', 'RIGHT', 'UP', 'DOWN', 'CENTER'];
+    this.currentRequiredDirection = 'CENTER';
+    this.isCapturing = false;
+    
+    this.init();
+  }
+
+  async init() {
+    try {
+      this.updateStatus("AI modellari yuklanmoqda...", "");
+      await this.loadModels();
+      
+      this.updateStatus("Kamera ochilmoqda...", "");
+      await this.startCamera();
+      
+      this.updateStatus("Tayyor", "CENTER");
+      this.addKeyboardListener();
+      this.loop();
+    } catch (error) {
+      this.showError("Ishga tushirishda xatolik: " + error.message);
+    }
+  }
+
+  async loadModels() {
+    try {
+      // Load face-api models from CDN
+      const modelPath = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/';
+      
+      await Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(modelPath),
+        faceapi.nets.faceLandmark68Net.loadFromUri(modelPath)
+      ]);
+      
+      this.isModelLoaded = true;
+    } catch (error) {
+      throw new Error("AI modellarini yuklashda xatolik: " + error.message);
+    }
+  }
+
+  async startCamera() {
+    try {
+      const constraints = {
+        video: {
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          facingMode: "user"
+        }
+      };
+      
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      this.video.srcObject = stream;
+      await this.video.play();
+      
+      this.canvas.width = this.video.videoWidth || 640;
+      this.canvas.height = this.video.videoHeight || 480;
+    } catch (error) {
+      throw new Error("Kameraga ulanishda xatolik: " + error.message);
+    }
+  }
+
+  classifyGazeFromLandmarks(landmarks) {
+    if (!landmarks || landmarks.length < 68) {
+      return { direction: "UNKNOWN", confidence: 0 };
+    }
+
+    // Eye landmarks from 68-point model
+    const leftEye = landmarks.slice(36, 42);
+    const rightEye = landmarks.slice(42, 48);
+
+    // Function to calculate the center of an eye
+    const getEyeCenter = (eye) => {
+      const x = eye.reduce((sum, point) => sum + point.x, 0) / eye.length;
+      const y = eye.reduce((sum, point) => sum + point.y, 0) / eye.length;
+      return { x, y };
+    };
+
+    const leftEyeCenter = getEyeCenter(leftEye);
+    const rightEyeCenter = getEyeCenter(rightEye);
+
+    // Get eye corners and top/bottom points
+    const leftEyeLeftCorner = landmarks[36];
+    const leftEyeRightCorner = landmarks[39];
+    const rightEyeLeftCorner = landmarks[42];
+    const rightEyeRightCorner = landmarks[45];
+    
+    const leftEyeTop = landmarks[37];
+    const leftEyeBottom = landmarks[41];
+    const rightEyeTop = landmarks[43];
+    const rightEyeBottom = landmarks[47];
+
+    // Calculate horizontal ratio
+    const leftEyeWidth = leftEyeRightCorner.x - leftEyeLeftCorner.x;
+    const rightEyeWidth = rightEyeRightCorner.x - rightEyeLeftCorner.x;
+    
+    const leftPupilRatioX = (leftEyeCenter.x - leftEyeLeftCorner.x) / leftEyeWidth;
+    const rightPupilRatioX = (rightEyeCenter.x - rightEyeLeftCorner.x) / rightEyeWidth;
+    const horizontalRatio = (leftPupilRatioX + rightPupilRatioX) / 2;
+
+    // Calculate vertical ratio
+    const leftEyeHeight = leftEyeBottom.y - leftEyeTop.y;
+    const rightEyeHeight = rightEyeBottom.y - rightEyeTop.y;
+
+    const leftPupilRatioY = (leftEyeCenter.y - leftEyeTop.y) / leftEyeHeight;
+    const rightPupilRatioY = (rightEyeCenter.y - rightEyeTop.y) / rightEyeHeight;
+    const verticalRatio = (leftPupilRatioY + rightPupilRatioY) / 2;
+
+    // Determine gaze direction based on ratios
+    // These thresholds might need tuning for better accuracy
+    const horizontalThresholdLeft = 0.40;
+    const horizontalThresholdRight = 0.60;
+    const verticalThresholdUp = 0.53;
+    const verticalThresholdDown = 0.60;
+
+    if (horizontalRatio < horizontalThresholdLeft) {
+      return { direction: "LEFT", confidence: Math.min(1, (horizontalThresholdLeft - horizontalRatio) * 5) };
+    }
+    if (horizontalRatio > horizontalThresholdRight) {
+      return { direction: "RIGHT", confidence: Math.min(1, (horizontalRatio - horizontalThresholdRight) * 5) };
+    }
+    if (verticalRatio > verticalThresholdDown) {
+      return { direction: "UP", confidence: Math.min(1, (verticalRatio - verticalThresholdDown) * 5) };
+    }
+    if (verticalRatio < verticalThresholdUp) {
+      return { direction: "DOWN", confidence: Math.min(1, (verticalThresholdUp - verticalRatio) * 5) };
+    }
+
+    return { direction: "CENTER", confidence: 0.9 };
+  }
+
+  getEyeCenter(landmarks, eyeIndices) {
+    let x = 0, y = 0;
+    eyeIndices.forEach(i => {
+      x += landmarks[i].x;
+      y += landmarks[i].y;
+    });
+    return { x: x / eyeIndices.length, y: y / eyeIndices.length };
+  }
+
+  smoothGaze(currentGaze) {
+    this.gazeHistory.push(currentGaze);
+    if (this.gazeHistory.length > this.historySize) {
+      this.gazeHistory.shift();
+    }
+
+    const counts = {};
+    let totalConfidence = 0;
+    
+    this.gazeHistory.forEach(g => {
+      counts[g.direction] = (counts[g.direction] || 0) + 1;
+      totalConfidence += g.confidence;
+    });
+
+    const mostCommon = Object.keys(counts).reduce((a, b) => counts[a] > counts[b] ? a : b);
+    const avgConfidence = totalConfidence / this.gazeHistory.length;
+
+    return { direction: mostCommon, confidence: avgConfidence };
+  }
+
+  updateStatus(status, gaze, confidence = 0) {
+    const progressText = this.getProgressText();
+    document.getElementById("status").textContent = status + progressText;
+    document.getElementById("gazeDirection").textContent = gaze;
+    document.getElementById("confidenceFill").style.width = (confidence * 100) + "%";
+    
+    // Update completed directions display
+    this.updateCompletedDirectionsDisplay();
+    
+    // Update instruction display
+    this.updateInstructionDisplay();
+  }
+
+  updateCompletedDirectionsDisplay() {
+    const completedList = Array.from(this.capturedDirections).map(dir => this.getDirectionText(dir));
+    const completedText = completedList.length > 0 ? completedList.join(', ') : 'Hech biri';
+    document.getElementById("completedList").textContent = completedText;
+  }
+
+  updateInstructionDisplay() {
+    const instructionElement = document.getElementById("instruction");
+    const arrowElement = document.getElementById("arrow");
+    
+    if (this.capturedDirections.size < this.requiredDirections.length) {
+      // Get next required direction
+      this.currentRequiredDirection = this.getNextRequiredDirection();
+      
+      instructionElement.style.display = 'block';
+      instructionElement.textContent = `${this.getDirectionText(this.currentRequiredDirection)} qarang`;
+      
+      // Show arrow
+      arrowElement.style.display = 'block';
+      arrowElement.textContent = this.getArrowSymbol(this.currentRequiredDirection);
+      arrowElement.className = `arrow ${this.currentRequiredDirection.toLowerCase()}`;
+    } else {
+      instructionElement.style.display = 'none';
+      arrowElement.style.display = 'none';
+    }
+  }
+
+  getProgressText() {
+    if (this.capturedDirections.size === 0) return "";
+    return ` (${this.capturedDirections.size}/${this.requiredDirections.length} tugallandi)`;
+  }
+
+  getNextRequiredDirection() {
+    for (let direction of this.requiredDirections) {
+      if (!this.capturedDirections.has(direction)) {
+        return direction;
+      }
+    }
+    return 'CENTER';
+  }
+
+  getDirectionText(direction) {
+    const texts = {
+      'LEFT': 'Chap tomonga',
+      'RIGHT': 'O\'ng tomonga', 
+      'UP': 'Yuqoriga',
+      'DOWN': 'Pastga',
+      'CENTER': 'Markazga'
+    };
+    return texts[direction] || 'Markazga';
+  }
+
+  getArrowSymbol(direction) {
+    const arrows = {
+      'LEFT': '→',
+      'RIGHT': '←',
+      'UP': '↑', 
+      'DOWN': '↓',
+      'CENTER': '●'
+    };
+    return arrows[direction] || '●';
+  }
+
+  checkManualCapture(direction) {
+    // Show visual feedback if looking in the right direction
+    const statusElement = document.getElementById("gazeDirection");
+    
+    if (direction === this.currentRequiredDirection && !this.capturedDirections.has(direction)) {
+      statusElement.style.color = "#4CAF50";
+      statusElement.style.fontWeight = "bold";
+    } else {
+      statusElement.style.color = "white";
+      statusElement.style.fontWeight = "normal";
+    }
+  }
+
+  async capturePhoto() {
+    if (this.isCapturing) return;
+    
+    const direction = this.currentRequiredDirection;
+    if (this.capturedDirections.has(direction)) return;
+    
+    this.isCapturing = true;
+    
+    try {
+      // Ovozli signal (beep)
+      this.playBeep();
+      
+      // Canvas'dan rasm olish
+      const imageData = this.canvas.toDataURL('image/png');
+      
+      // Rasmni download qilish
+      const link = document.createElement('a');
+      link.download = `gaze_${direction.toLowerCase()}_${new Date().getTime()}.png`;
+      link.href = imageData;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      
+      // Ushbu yo'nalishni completed deb belgilash
+      this.capturedDirections.add(direction);
+      
+      // Foydalanuvchiga xabar berish
+      this.showCaptureMessage(direction);
+      
+      // Agar barcha yo'nalishlar tugallansa
+      if (this.capturedDirections.size === this.requiredDirections.length) {
+        this.showCompletionMessage();
+      }
+      
+    } catch (error) {
+      console.error('Rasm olishda xatolik:', error);
+    } finally {
+      this.isCapturing = false;
+    }
+  }
+
+  playBeep() {
+    // Audio context orqali beep sound yaratish
+    try {
+      const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      const oscillator = audioContext.createOscillator();
+      const gainNode = audioContext.createGain();
+      
+      oscillator.connect(gainNode);
+      gainNode.connect(audioContext.destination);
+      
+      oscillator.frequency.value = 800; // Hz
+      oscillator.type = 'sine';
+      
+      gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
+      
+      oscillator.start(audioContext.currentTime);
+      oscillator.stop(audioContext.currentTime + 0.5);
+    } catch (error) {
+      console.log('Audio not available:', error);
+    }
+  }
+
+  showCaptureMessage(direction) {
+    // Vaqtinchalik xabar ko'rsatish
+    const originalStatus = document.getElementById("status").textContent;
+    document.getElementById("status").textContent = `✅ ${this.getDirectionText(direction)} rasmi olindi!`;
+    document.getElementById("status").style.color = "#4CAF50";
+    
+    setTimeout(() => {
+      document.getElementById("status").style.color = "white";
+    }, 2000);
+  }
+
+  showCompletionMessage() {
+    setTimeout(() => {
+      document.getElementById("status").textContent = "🎉 Barcha rasmlar olindi! Jarayon tugallandi.";
+      document.getElementById("status").style.color = "#4CAF50";
+      
+      // Restart tugmasini ko'rsatish
+      this.showRestartButton();
+    }, 2500);
+  }
+
+  showRestartButton() {
+    if (document.getElementById("restartBtn")) return; // Agar allaqachon mavjud bo'lsa
+    
+    const buttonContainer = document.createElement('div');
+    buttonContainer.style.cssText = `
+      position: absolute;
+      top: 100px;
+      left: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 1000;
+    `;
+    
+    // Restart tugmasi
+    const restartBtn = document.createElement('button');
+    restartBtn.id = 'restartBtn';
+    restartBtn.textContent = '🔄 Qaytadan boshlash';
+    restartBtn.style.cssText = `
+      background: #4CAF50;
+      color: white;
+      border: none;
+      padding: 10px 15px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    `;
+    
+    restartBtn.onclick = () => {
+      this.restart();
+    };
+    
+    // Qayta olish tugmasi
+    const retakeBtn = document.createElement('button');
+    retakeBtn.id = 'retakeBtn';
+    retakeBtn.textContent = '📸 Qayta olish';
+    retakeBtn.style.cssText = `
+      background: #FF9800;
+      color: white;
+      border: none;
+      padding: 10px 15px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    `;
+    
+    retakeBtn.onclick = () => {
+      this.retakePhotos();
+    };
+    
+    buttonContainer.appendChild(restartBtn);
+    buttonContainer.appendChild(retakeBtn);
+    document.querySelector('.container').appendChild(buttonContainer);
+  }
+
+  async retakePhotos() {
+    // Kamerani qayta ishga tushirish
+    try {
+      // Eski streamni to'xtatish
+      if (this.video.srcObject) {
+        this.video.srcObject.getTracks().forEach(track => track.stop());
+      }
+      
+      this.updateStatus("Kamera qayta ochilmoqda...", "");
+      
+      // Yangi kamerani ishga tushirish
+      await this.startCamera();
+      
+      // Ma'lumotlarni reset qilish
+      this.capturedDirections.clear();
+      this.currentRequiredDirection = 'CENTER';
+      this.isCapturing = false;
+      
+      this.updateStatus("Tayyor - Qayta boshlandi", "CENTER");
+      
+      // Tugmalarni olib tashlash
+      this.removeButtons();
+      
+      this.updateCompletedDirectionsDisplay();
+      this.updateInstructionDisplay();
+    } catch (error) {
+      this.showError("Kamerani qayta ochishda xatolik: " + error.message);
+    }
+  }
+
+  removeButtons() {
+    const restartBtn = document.getElementById("restartBtn");
+    const retakeBtn = document.getElementById("retakeBtn");
+    if (restartBtn && restartBtn.parentElement) {
+      restartBtn.parentElement.remove();
+    }
+  }
+
+  restart() {
+    // Barcha ma'lumotlarni reset qilish
+    this.capturedDirections.clear();
+    this.currentRequiredDirection = 'CENTER';
+    this.isCapturing = false;
+    
+    // UI ni tozalash
+    document.getElementById("status").style.color = "white";
+    document.getElementById("status").textContent = "Tayyor";
+    document.getElementById("gazeDirection").textContent = "CENTER";
+    document.getElementById("gazeDirection").style.color = "white";
+    document.getElementById("gazeDirection").style.fontWeight = "normal";
+    
+    // Tugmalarni olib tashlash
+    this.removeButtons();
+    
+    this.updateCompletedDirectionsDisplay();
+    this.updateInstructionDisplay();
+  }
+
+  showError(message) {
+    document.getElementById("errorMessage").style.display = "block";
+    document.getElementById("errorMessage").textContent = message;
+  }
+
+  async loop(currentTime = 0) {
+    if (currentTime - this.lastFrameTime < this.frameInterval) {
+      requestAnimationFrame(this.loop.bind(this));
+      return;
+    }
+
+    this.lastFrameTime = currentTime;
+    
+    if (this.isProcessing || !this.isModelLoaded || this.video.readyState < 2) {
+      requestAnimationFrame(this.loop.bind(this));
+      return;
+    }
+
+    this.isProcessing = true;
+
+    try {
+      // Clear and draw video frame
+      this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      this.ctx.drawImage(this.video, 0, 0, this.canvas.width, this.canvas.height);
+
+      // Detect face and landmarks
+      const detections = await faceapi
+        .detectAllFaces(this.video, new faceapi.TinyFaceDetectorOptions())
+        .withFaceLandmarks();
+
+      if (detections && detections.length > 0) {
+        const landmarks = detections[0].landmarks;
+        const gazeResult = this.classifyGazeFromLandmarks(landmarks.positions);
+        const smoothedGaze = this.smoothGaze(gazeResult);
+        
+        // Check if user should capture this direction
+        this.checkManualCapture(smoothedGaze.direction);
+        
+        this.updateStatus("Kuzatish", smoothedGaze.direction, smoothedGaze.confidence);
+        
+        // Draw landmarks for debugging (optional)
+        if (true) { // Set to false to disable debugging
+          this.drawDebugInfo(landmarks, gazeResult);
+        }
+      } else {
+        this.updateStatus("Yuz aniqlanmadi", "", 0);
+      }
+    } catch (error) {
+      console.error("Detection error:", error);
+      this.updateStatus("Detection error", "", 0);
+    }
+
+    this.isProcessing = false;
+    requestAnimationFrame(this.loop.bind(this));
+  }
+
+  addKeyboardListener() {
+    document.addEventListener('keydown', (event) => {
+      if (event.code === 'Space') {
+        event.preventDefault();
+        this.capturePhoto();
+      }
+    });
+  }
+
+  drawDebugInfo(landmarks, gazeResult) {
+    // Draw eye landmarks
+    this.ctx.fillStyle = "red";
+    const eyeIndices = [36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47];
+    eyeIndices.forEach(i => {
+      this.ctx.beginPath();
+      this.ctx.arc(landmarks.positions[i].x, landmarks.positions[i].y, 2, 0, 2 * Math.PI);
+      this.ctx.fill();
+    });
+    
+    // Draw eye centers
+    const leftEyeIndices = [36, 37, 38, 39, 40, 41];
+    const rightEyeIndices = [42, 43, 44, 45, 46, 47];
+    const leftEyeCenter = this.getEyeCenter(landmarks.positions, leftEyeIndices);
+    const rightEyeCenter = this.getEyeCenter(landmarks.positions, rightEyeIndices);
+    
+    this.ctx.fillStyle = "blue";
+    this.ctx.beginPath();
+    this.ctx.arc(leftEyeCenter.x, leftEyeCenter.y, 4, 0, 2 * Math.PI);
+    this.ctx.fill();
+    
+    this.ctx.beginPath();
+    this.ctx.arc(rightEyeCenter.x, rightEyeCenter.y, 4, 0, 2 * Math.PI);
+    this.ctx.fill();
+    
+    // Display debug text
+    this.ctx.fillStyle = "yellow";
+    this.ctx.font = "14px Arial";
+    this.ctx.fillText(`Debug: ${gazeResult.direction} (${gazeResult.confidence.toFixed(2)})`, 10, this.canvas.height - 40);
+    
+    // Capture status
+    this.ctx.fillStyle = "lime";
+    this.ctx.font = "12px Arial";
+    const capturedList = Array.from(this.capturedDirections).join(', ');
+    this.ctx.fillText(`Completed: ${capturedList}`, 10, this.canvas.height - 60);
+    
+    // Show vertical position for debugging
+    const debugLeftEyeIndices = [36, 37, 38, 39, 40, 41];
+    const debugRightEyeIndices = [42, 43, 44, 45, 46, 47];
+    const debugLeftEyeCenter = this.getEyeCenter(landmarks.positions, debugLeftEyeIndices);
+    const debugRightEyeCenter = this.getEyeCenter(landmarks.positions, debugRightEyeIndices);
+    
+    const debugLeftEyeTop = landmarks.positions[37];
+    const debugLeftEyeBottom = landmarks.positions[41];
+    const debugRightEyeTop = landmarks.positions[43];
+    const debugRightEyeBottom = landmarks.positions[47];
+    
+    const debugLeftEyeHeight = Math.abs(debugLeftEyeBottom.y - debugLeftEyeTop.y);
+    const debugRightEyeHeight = Math.abs(debugRightEyeBottom.y - debugRightEyeTop.y);
+    
+    const debugLeftVerticalPos = (debugLeftEyeCenter.y - debugLeftEyeTop.y) / debugLeftEyeHeight;
+    const debugRightVerticalPos = (debugRightEyeCenter.y - debugRightEyeTop.y) / debugRightEyeHeight;
+    const debugAvgVerticalPos = (debugLeftVerticalPos + debugRightVerticalPos) / 2;
+    
+    this.ctx.fillStyle = "yellow";
+    this.ctx.fillText(`Vertical Pos: ${debugAvgVerticalPos.toFixed(2)}`, 10, this.canvas.height - 20);
+  }
+
+  drawLandmarks(landmarks) {
+    this.ctx.fillStyle = "red";
+    landmarks.positions.forEach(point => {
+      this.ctx.beginPath();
+      this.ctx.arc(point.x, point.y, 2, 0, 2 * Math.PI);
+      this.ctx.fill();
+    });
+  }
+}
+
+// Initialize when page loads
+window.addEventListener('load', async () => {
+  try {
+    // Check if face-api is loaded
+    if (typeof faceapi === 'undefined') {
+      throw new Error('Face-API kutubxonasi yuklanmadi');
+    }
+    new SimpleGazeDetector();
+  } catch (error) {
+    console.error('Ishga tushirishda xatolik:', error);
+    document.getElementById('errorMessage').style.display = 'block';
+    document.getElementById('errorMessage').textContent = 'Ilovani yuklashda xatolik: ' + error.message;
+  }
+});
+</script>
+</body>
+</html>

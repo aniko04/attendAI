@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Avtomatik 5 Tomon Rasmga Olish</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    
+    .container {
+      position: relative;
+      border-radius: 15px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+      overflow: hidden;
+      background: white;
+    }
+    
+    #video { display: none; }
+    #canvas { 
+      max-width: 100%;
+      height: auto;
+      display: block;
+    }
+    
+    .status-panel {
+      position: absolute;
+      top: 15px;
+      left: 15px;
+      background: rgba(0, 0, 0, 0.8);
+      color: white;
+      padding: 15px 20px;
+      border-radius: 10px;
+      font-size: 18px;
+      font-weight: 600;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      transition: all 0.3s ease;
+    }
+    
+    .gaze-direction {
+      font-size: 24px;
+      margin-top: 5px;
+    }
+    
+    .timer-display {
+      font-size: 20px;
+      color: #FF5722;
+      margin-top: 8px;
+      font-weight: bold;
+    }
+    
+    .error-message {
+      background: #ff4444;
+      color: white;
+      padding: 15px;
+      border-radius: 10px;
+      margin: 20px;
+      display: none;
+    }
+    
+    .instruction-panel {
+      position: absolute;
+      top: 70px;
+      left: 15px;
+      background: rgba(255, 87, 34, 0.9);
+      color: white;
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: 600;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    
+    .arrow {
+      position: absolute;
+      top: 110px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 48px;
+      color: #FF5722;
+      text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+      animation: pulse 1.5s infinite;
+    }
+    
+    .arrow.center { color: #4CAF50; }
+    .arrow.left { color: #2196F3; }
+    .arrow.right { color: #9C27B0; }
+    .arrow.up { color: #FF9800; }
+    .arrow.down { color: #F44336; }
+    
+    @keyframes pulse {
+      0%, 100% { transform: translateX(-50%) scale(1); }
+      50% { transform: translateX(-50%) scale(1.2); }
+    }
+    
+    .completed-directions {
+      position: absolute;
+      bottom: 50px;
+      left: 15px;
+      background: rgba(33, 150, 243, 0.9);
+      color: white;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      max-width: 200px;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    
+    .capture-instruction {
+      position: absolute;
+      bottom: 15px;
+      left: 15px;
+      background: rgba(76, 175, 80, 0.9);
+      color: white;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 11px;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    
+    .thank-you-message {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(76, 175, 80, 0.95);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      color: white;
+      text-align: center;
+      backdrop-filter: blur(10px);
+    }
+    
+    .thank-you-message h1 {
+      font-size: 48px;
+      margin-bottom: 20px;
+      animation: bounceIn 1s ease-out;
+    }
+    
+    .thank-you-message p {
+      font-size: 24px;
+      max-width: 600px;
+      margin: 20px;
+    }
+    
+    @keyframes bounceIn {
+      0% { transform: scale(0.3); opacity: 0; }
+      50% { transform: scale(1.1); }
+      70% { transform: scale(0.9); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    
+    @media (max-width: 768px) {
+      body { padding: 10px; }
+      .status-panel { 
+        font-size: 16px;
+        padding: 10px 15px;
+      }
+      .thank-you-message h1 { font-size: 36px; }
+      .thank-you-message p { font-size: 18px; }
+    }
+  </style>
+
+  <!-- Face-api.js - lightweight face detection -->
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.min.js"></script>
+</head>
+<body>
+<div class="error-message" id="errorMessage">
+  Kameraga ruxsat berilmagan yoki mavjud emas. Brauzer sozlamalarini tekshiring.
+</div>
+
+<div class="container">
+  <div class="status-panel" id="statusPanel">
+    <div id="status">Ishga tushmoqda...</div>
+    <div class="gaze-direction" id="gazeDirection"></div>
+    <div class="timer-display" id="timerDisplay"></div>
+  </div>
+  <div class="instruction-panel" id="instruction">
+    Markazga qarang
+  </div>
+  <div class="arrow" id="arrow">
+    ●
+  </div>
+  <div class="completed-directions" id="completedDirections">
+    Tugallandi: <span id="completedList">Hech biri</span>
+  </div>
+  <div class="capture-instruction">
+    Avtomatik: 5 soniya qarab turing (har sekundda 1 rasm) | SPACE: Qo'lda rasm olish
+  </div>
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="canvas" width="640" height="480"></canvas>
+</div>
+
+<div class="thank-you-message" id="thankYouMessage">
+  <h1>🎉 RAHMAT!</h1>
+  <p>Barcha 5 tomon uchun 25 ta rasm 'bbbb' papkasiga muvaffaqiyatli saqlandi!</p>
+  <p style="font-size: 18px; margin-top: 30px;">5 soniyadan keyin avtomatik yopiladi...</p>
+</div>
+
+<script>
+// Avtomatik 5 Tomon Rasmga Oluvchi
+class Auto5DirectionCapture {
+  constructor() {
+    this.video = document.getElementById("video");
+    this.canvas = document.getElementById("canvas");
+    this.ctx = this.canvas.getContext("2d");
+    this.isModelLoaded = false;
+    this.isProcessing = false;
+    
+    // Performance settings
+    this.targetFPS = 15;
+    this.frameInterval = 1000 / this.targetFPS;
+    this.lastFrameTime = 0;
+    
+    // Directions management
+    this.capturedDirections = new Set();
+    this.requiredDirections = ['CENTER', 'LEFT', 'RIGHT', 'UP', 'DOWN'];
+    this.currentDirectionIndex = 0;
+    this.currentRequiredDirection = this.requiredDirections[0];
+    
+    // Timer for automatic capture
+    this.lookingAtTargetTime = 0;
+    this.requiredLookTime = 5000; // 5 seconds per direction
+    this.isLookingAtTarget = false;
+    this.captureCountdown = 0;
+    
+    // Multiple captures per direction
+    this.capturesPerDirection = 5; // 5 captures per direction
+    this.captureInterval = 1000; // 1 second between captures
+    this.currentDirectionCaptures = 0;
+    this.lastCaptureTime = 0;
+    
+    // Smoothing for gaze detection
+    this.gazeHistory = [];
+    this.historySize = 8;
+    
+    this.init();
+  }
+
+  async init() {
+    try {
+      this.updateStatus("AI modellari yuklanmoqda...", "");
+      await this.loadModels();
+      
+      this.updateStatus("Kamera ochilmoqda...", "");
+      await this.startCamera();
+      
+      this.updateStatus("Tayyor!", "CENTER");
+      this.addKeyboardListener();
+      this.loop();
+    } catch (error) {
+      this.showError("Ishga tushirishda xatolik: " + error.message);
+    }
+  }
+
+  async loadModels() {
+    try {
+      const modelPath = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/';
+      
+      await Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(modelPath),
+        faceapi.nets.faceLandmark68Net.loadFromUri(modelPath)
+      ]);
+      
+      this.isModelLoaded = true;
+    } catch (error) {
+      throw new Error("AI modellarini yuklashda xatolik: " + error.message);
+    }
+  }
+
+  async startCamera() {
+    try {
+      const constraints = {
+        video: {
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          facingMode: "user"
+        }
+      };
+      
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      this.video.srcObject = stream;
+      await this.video.play();
+      
+      this.canvas.width = this.video.videoWidth || 640;
+      this.canvas.height = this.video.videoHeight || 480;
+    } catch (error) {
+      throw new Error("Kameraga ulanishda xatolik: " + error.message);
+    }
+  }
+
+  classifyGazeFromLandmarks(landmarks) {
+    if (!landmarks || landmarks.length < 68) {
+      return { direction: "UNKNOWN", confidence: 0 };
+    }
+
+    // Eye landmarks
+    const leftEye = landmarks.slice(36, 42);
+    const rightEye = landmarks.slice(42, 48);
+
+    const getEyeCenter = (eye) => {
+      const x = eye.reduce((sum, point) => sum + point.x, 0) / eye.length;
+      const y = eye.reduce((sum, point) => sum + point.y, 0) / eye.length;
+      return { x, y };
+    };
+
+    const leftEyeCenter = getEyeCenter(leftEye);
+    const rightEyeCenter = getEyeCenter(rightEye);
+
+    // Eye corners and boundaries
+    const leftEyeLeftCorner = landmarks[36];
+    const leftEyeRightCorner = landmarks[39];
+    const rightEyeLeftCorner = landmarks[42];
+    const rightEyeRightCorner = landmarks[45];
+    
+    const leftEyeTop = landmarks[37];
+    const leftEyeBottom = landmarks[41];
+    const rightEyeTop = landmarks[43];
+    const rightEyeBottom = landmarks[47];
+
+    // Calculate ratios
+    const leftEyeWidth = leftEyeRightCorner.x - leftEyeLeftCorner.x;
+    const rightEyeWidth = rightEyeRightCorner.x - rightEyeLeftCorner.x;
+    
+    const leftPupilRatioX = (leftEyeCenter.x - leftEyeLeftCorner.x) / leftEyeWidth;
+    const rightPupilRatioX = (rightEyeCenter.x - rightEyeLeftCorner.x) / rightEyeWidth;
+    const horizontalRatio = (leftPupilRatioX + rightPupilRatioX) / 2;
+
+    const leftEyeHeight = leftEyeBottom.y - leftEyeTop.y;
+    const rightEyeHeight = rightEyeBottom.y - rightEyeTop.y;
+
+    const leftPupilRatioY = (leftEyeCenter.y - leftEyeTop.y) / leftEyeHeight;
+    const rightPupilRatioY = (rightEyeCenter.y - rightEyeTop.y) / rightEyeHeight;
+    const verticalRatio = (leftPupilRatioY + rightPupilRatioY) / 2;
+
+    // Thresholds
+    const horizontalThresholdLeft = 0.40;
+    const horizontalThresholdRight = 0.60;
+    const verticalThresholdUp = 0.53;
+    const verticalThresholdDown = 0.60;
+
+    // Determine direction
+    if (horizontalRatio < horizontalThresholdLeft) {
+      return { direction: "LEFT", confidence: Math.min(1, (horizontalThresholdLeft - horizontalRatio) * 5) };
+    }
+    if (horizontalRatio > horizontalThresholdRight) {
+      return { direction: "RIGHT", confidence: Math.min(1, (horizontalRatio - horizontalThresholdRight) * 5) };
+    }
+    if (verticalRatio > verticalThresholdDown) {
+      return { direction: "UP", confidence: Math.min(1, (verticalRatio - verticalThresholdDown) * 5) };
+    }
+    if (verticalRatio < verticalThresholdUp) {
+      return { direction: "DOWN", confidence: Math.min(1, (verticalThresholdUp - verticalRatio) * 5) };
+    }
+
+    return { direction: "CENTER", confidence: 0.9 };
+  }
+
+  smoothGaze(currentGaze) {
+    this.gazeHistory.push(currentGaze);
+    if (this.gazeHistory.length > this.historySize) {
+      this.gazeHistory.shift();
+    }
+
+    const counts = {};
+    let totalConfidence = 0;
+    
+    this.gazeHistory.forEach(g => {
+      counts[g.direction] = (counts[g.direction] || 0) + 1;
+      totalConfidence += g.confidence;
+    });
+
+    const mostCommon = Object.keys(counts).reduce((a, b) => counts[a] > counts[b] ? a : b);
+    const avgConfidence = totalConfidence / this.gazeHistory.length;
+
+    return { direction: mostCommon, confidence: avgConfidence };
+  }
+
+  updateTimer() {
+    if (this.isLookingAtTarget) {
+      const remainingTime = Math.ceil((this.requiredLookTime - this.lookingAtTargetTime) / 1000);
+      const capturedInThisDirection = this.currentDirectionCaptures;
+      
+      if (remainingTime > 0) {
+        document.getElementById("timerDisplay").textContent = 
+          `${remainingTime}s qoldi | ${capturedInThisDirection}/${this.capturesPerDirection} rasm`;
+      } else {
+        document.getElementById("timerDisplay").textContent = 
+          `Tugallandi | ${capturedInThisDirection}/${this.capturesPerDirection} rasm`;
+      }
+    } else {
+      document.getElementById("timerDisplay").textContent = "";
+    }
+  }
+
+  checkAutoCapture(direction, deltaTime) {
+    // Check if looking at the required direction
+    if (direction === this.currentRequiredDirection && this.currentDirectionCaptures < this.capturesPerDirection) {
+      if (!this.isLookingAtTarget) {
+        this.isLookingAtTarget = true;
+        this.lookingAtTargetTime = 0;
+        this.currentDirectionCaptures = 0;
+        this.lastCaptureTime = 0;
+      }
+      
+      this.lookingAtTargetTime += deltaTime;
+      this.lastCaptureTime += deltaTime;
+      
+      // Capture every second while looking at target
+      if (this.lastCaptureTime >= this.captureInterval && this.currentDirectionCaptures < this.capturesPerDirection) {
+        this.capturePhoto();
+        this.lastCaptureTime = 0;
+        this.currentDirectionCaptures++;
+      }
+      
+      // Move to next direction after required time and all captures
+      if (this.lookingAtTargetTime >= this.requiredLookTime && this.currentDirectionCaptures >= this.capturesPerDirection) {
+        this.moveToNextDirection();
+      }
+    } else {
+      // Reset timer if looking away (only if no captures yet)
+      if (this.currentDirectionCaptures === 0) {
+        this.isLookingAtTarget = false;
+        this.lookingAtTargetTime = 0;
+        this.lastCaptureTime = 0;
+      }
+    }
+  }
+
+  async capturePhoto() {
+    const direction = this.currentRequiredDirection;
+    
+    try {
+      // Capture image
+      const imageData = this.canvas.toDataURL('image/png');
+      
+      // Create folder name and file name
+      const timestamp = new Date().getTime();
+      const captureNumber = this.currentDirectionCaptures + 1;
+      const fileName = `${direction.toLowerCase()}_${captureNumber}_${timestamp}.png`;
+      
+      // Download image to bbbb folder
+      const link = document.createElement('a');
+      link.download = `bbbb/${fileName}`;
+      link.href = imageData;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      
+      // Mark direction as completed only when all captures are done
+      if (this.currentDirectionCaptures + 1 >= this.capturesPerDirection) {
+        this.capturedDirections.add(direction);
+      }
+      
+    } catch (error) {
+      console.error('Rasm olishda xatolik:', error);
+      this.showManualCaptureOption();
+    }
+  }
+
+  showFlashEffect() {
+    // Silent mode - no flash effect
+  }
+
+  moveToNextDirection() {
+    this.currentDirectionIndex++;
+    
+    if (this.currentDirectionIndex >= this.requiredDirections.length) {
+      // All directions completed
+      this.showThankYouMessage();
+    } else {
+      // Move to next direction
+      this.currentRequiredDirection = this.requiredDirections[this.currentDirectionIndex];
+      this.isLookingAtTarget = false;
+      this.lookingAtTargetTime = 0;
+      this.lastCaptureTime = 0;
+      this.currentDirectionCaptures = 0;
+      this.updateInstructionDisplay();
+    }
+  }
+
+  showManualCaptureOption() {
+    // Auto capture failed, allow manual capture with space
+    document.getElementById("timerDisplay").textContent = "SPACE bosing!";
+    document.getElementById("timerDisplay").style.color = "#FF5722";
+    document.getElementById("timerDisplay").style.animation = "pulse 1s infinite";
+  }
+
+  manualCapture() {
+    // Force capture with space key when detection fails
+    if (this.currentDirectionCaptures < this.capturesPerDirection) {
+      this.capturePhoto();
+      this.currentDirectionCaptures++;
+      
+      if (this.currentDirectionCaptures >= this.capturesPerDirection) {
+        this.capturedDirections.add(this.currentRequiredDirection);
+        this.moveToNextDirection();
+      }
+    }
+  }
+
+  playBeep() {
+    // Silent mode - no beep sound
+  }
+
+  showCaptureMessage(direction, captureNumber) {
+    // Silent capture - no message shown
+  }
+
+  showThankYouMessage() {
+    // Stop video stream
+    if (this.video.srcObject) {
+      this.video.srcObject.getTracks().forEach(track => track.stop());
+    }
+    
+    // Update thank you message with total captures
+    const thankYouDiv = document.getElementById("thankYouMessage");
+    const totalCaptured = this.requiredDirections.length * this.capturesPerDirection;
+    thankYouDiv.querySelector('p').textContent = `Barcha 5 tomon uchun jami ${totalCaptured} ta rasm 'bbbb' papkasiga saqlandi!`;
+    thankYouDiv.style.display = "flex";
+    
+    // Auto close after 5 seconds
+    setTimeout(() => {
+      window.close();
+      // If can't close window, hide the overlay
+      setTimeout(() => {
+        thankYouDiv.style.display = "none";
+        // Reset for potential restart
+        this.resetApplication();
+      }, 1000);
+    }, 5000);
+  }
+
+  resetApplication() {
+    this.capturedDirections.clear();
+    this.currentDirectionIndex = 0;
+    this.currentRequiredDirection = this.requiredDirections[0];
+    this.isLookingAtTarget = false;
+    this.lookingAtTargetTime = 0;
+    this.lastCaptureTime = 0;
+    this.currentDirectionCaptures = 0;
+    
+    this.updateStatus("Qaytadan boshlandi", "CENTER");
+    this.updateInstructionDisplay();
+    this.updateCompletedDirectionsDisplay();
+    
+    // Restart camera if needed
+    this.startCamera().catch(error => {
+      console.error("Kamerani qayta ishga tushirishda xatolik:", error);
+    });
+  }
+
+  updateStatus(status, gaze) {
+    const progressText = this.getProgressText();
+    document.getElementById("status").textContent = status + progressText;
+    document.getElementById("gazeDirection").textContent = gaze || "";
+    
+    this.updateCompletedDirectionsDisplay();
+    this.updateInstructionDisplay();
+  }
+
+  updateCompletedDirectionsDisplay() {
+    const totalCaptured = Array.from(this.capturedDirections).length * this.capturesPerDirection;
+    const currentCaptured = (this.currentDirectionIndex * this.capturesPerDirection) + this.currentDirectionCaptures;
+    const completedList = Array.from(this.capturedDirections).map(dir => this.getDirectionText(dir));
+    const completedText = completedList.length > 0 ? completedList.join(', ') : 'Hech biri';
+    document.getElementById("completedList").textContent = `${completedText} (${currentCaptured}/25 rasm)`;
+  }
+
+  updateInstructionDisplay() {
+    const instructionElement = document.getElementById("instruction");
+    const arrowElement = document.getElementById("arrow");
+    
+    if (this.capturedDirections.size < this.requiredDirections.length) {
+      instructionElement.style.display = 'block';
+      instructionElement.textContent = `${this.getDirectionText(this.currentRequiredDirection)} qarang va 5 soniya kutib turing (${this.capturesPerDirection} rasm olinadi)`;
+      
+      arrowElement.style.display = 'block';
+      arrowElement.textContent = this.getArrowSymbol(this.currentRequiredDirection);
+      arrowElement.className = `arrow ${this.currentRequiredDirection.toLowerCase()}`;
+    } else {
+      instructionElement.style.display = 'none';
+      arrowElement.style.display = 'none';
+    }
+  }
+
+  getProgressText() {
+    return ` (${this.capturedDirections.size}/${this.requiredDirections.length})`;
+  }
+
+  getDirectionText(direction) {
+    const texts = {
+      'LEFT': 'Chap',
+      'RIGHT': 'O\'ng',
+      'UP': 'Yuqori',
+      'DOWN': 'Past',
+      'CENTER': 'Markaz'
+    };
+    return texts[direction] || 'Markaz';
+  }
+
+  getArrowSymbol(direction) {
+    const arrows = {
+      'LEFT': '→',
+      'RIGHT': '←',
+      'UP': '↑',
+      'DOWN': '↓',
+      'CENTER': '●'
+    };
+    return arrows[direction] || '●';
+  }
+
+  showError(message) {
+    document.getElementById("errorMessage").style.display = "block";
+    document.getElementById("errorMessage").textContent = message;
+  }
+
+  async loop(currentTime = 0) {
+    const deltaTime = currentTime - this.lastFrameTime;
+    
+    if (deltaTime < this.frameInterval) {
+      requestAnimationFrame(this.loop.bind(this));
+      return;
+    }
+
+    this.lastFrameTime = currentTime;
+    
+    if (this.isProcessing || !this.isModelLoaded || this.video.readyState < 2) {
+      requestAnimationFrame(this.loop.bind(this));
+      return;
+    }
+
+    // Check if all directions completed
+    if (this.capturedDirections.size >= this.requiredDirections.length) {
+      return; // Stop processing
+    }
+
+    this.isProcessing = true;
+
+    try {
+      // Clear and draw video frame
+      this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      this.ctx.drawImage(this.video, 0, 0, this.canvas.width, this.canvas.height);
+
+      // Detect face and landmarks
+      const detections = await faceapi
+        .detectAllFaces(this.video, new faceapi.TinyFaceDetectorOptions())
+        .withFaceLandmarks();
+
+      if (detections && detections.length > 0) {
+        const landmarks = detections[0].landmarks;
+        const gazeResult = this.classifyGazeFromLandmarks(landmarks.positions);
+        const smoothedGaze = this.smoothGaze(gazeResult);
+        
+        // Update display
+        this.updateStatus("Kuzatish", smoothedGaze.direction);
+        
+        // Check for auto capture
+        this.checkAutoCapture(smoothedGaze.direction, deltaTime);
+        
+        // Update timer display
+        this.updateTimer();
+        
+      } else {
+        this.updateStatus("Yuz aniqlanmadi", "");
+        this.isLookingAtTarget = false;
+        this.lookingAtTargetTime = 0;
+        document.getElementById("timerDisplay").textContent = "Yuz ko'rinmayapti - SPACE bosing";
+      }
+    } catch (error) {
+      console.error("Detection error:", error);
+      this.updateStatus("Xatolik yuz berdi", "");
+    }
+
+    this.isProcessing = false;
+    requestAnimationFrame(this.loop.bind(this));
+  }
+
+  addKeyboardListener() {
+    document.addEventListener('keydown', (event) => {
+      if (event.code === 'Space') {
+        event.preventDefault();
+        this.manualCapture();
+      }
+    });
+  }
+}
+
+// Initialize when page loads
+window.addEventListener('load', async () => {
+  try {
+    if (typeof faceapi === 'undefined') {
+      throw new Error('Face-API kutubxonasi yuklanmadi');
+    }
+    new Auto5DirectionCapture();
+  } catch (error) {
+    console.error('Ishga tushirishda xatolik:', error);
+    document.getElementById('errorMessage').style.display = 'block';
+    document.getElementById('errorMessage').textContent = 'Ilovani yuklashda xatolik: ' + error.message;
+  }
+});
+</script>
+</body>
+</html>
